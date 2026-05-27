@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>俄罗斯方块 — Tetris</title>
+<style>
+  :root {
+    --bg: #0f0f19;
+    --panel-bg: #19192e;
+    --panel-border: #3c3c50;
+    --grid: #23233a;
+    --text: #dcdce6;
+    --text-dim: #828296;
+    --score-label: #a0a0b4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a12;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .container {
+    display: flex;
+    gap: 24px;
+    align-items: stretch;
+  }
+
+  .game-area {
+    position: relative;
+  }
+
+  canvas {
+    display: block;
+    border: 3px solid var(--panel-border);
+    border-radius: 6px;
+    background: var(--panel-bg);
+  }
+
+  .sidebar {
+    width: 190px;
+    background: var(--panel-bg);
+    border: 3px solid var(--panel-border);
+    border-radius: 6px;
+    padding: 18px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    color: var(--text);
+  }
+
+  .sidebar .label {
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: var(--score-label);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .sidebar .value {
+    font-size: 26px;
+    font-weight: 700;
+  }
+
+  .next-box {
+    border: 2px solid var(--panel-border);
+    border-radius: 4px;
+    padding: 10px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 90px;
+  }
+
+  .controls {
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.8;
+  }
+  .controls span { color: var(--text); font-weight: 600; }
+
+  .overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: rgba(0, 0, 0, 0.78);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    border-radius: 4px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .overlay.active {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .overlay h1 {
+    font-size: 38px;
+    font-weight: 800;
+    margin-bottom: 10px;
+  }
+  .overlay .sub {
+    font-size: 16px;
+    color: var(--text-dim);
+    margin-bottom: 20px;
+  }
+  .overlay button {
+    background: #3c5eb8;
+    color: #fff;
+    border: none;
+    padding: 10px 32px;
+    font-size: 15px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .overlay button:hover { background: #4d72d4; }
+
+  /* 移动端触控按钮 */
+  .touch-controls {
+    display: none;
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    gap: 10px;
+    z-index: 10;
+  }
+  .touch-controls button {
+    width: 60px; height: 60px;
+    border-radius: 12px;
+    border: 2px solid rgba(255,255,255,0.25);
+    background: rgba(255,255,255,0.08);
+    color: #fff;
+    font-size: 24px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .touch-controls button:active {
+    background: rgba(255,255,255,0.22);
+  }
+  .touch-row {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+  }
+
+  @media (max-width: 700px) {
+    body { align-items: flex-start; padding-top: 20px; }
+    .container { flex-direction: column; align-items: center; gap: 12px; }
+    .sidebar {
+      width: 100%; max-width: 300px;
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 14px;
+      font-size: 12px;
+    }
+    .sidebar .label { font-size: 9px; }
+    .sidebar .value { font-size: 18px; }
+    .next-box { min-height: 50px; min-width: 60px; }
+    .controls { display: none; }
+    .touch-controls { display: flex; flex-direction: column; align-items: center; }
+  }
+
+  @media (min-width: 701px) {
+    .touch-controls { display: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="game-area">
+    <canvas id="board"></canvas>
+    <div class="overlay" id="overlay">
+      <h1 id="overlay-title"></h1>
+      <div class="sub" id="overlay-sub"></div>
+      <button id="overlay-btn" onclick="handleOverlayBtn()">重新开始</button>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <div>
+      <div class="label">下一块</div>
+      <canvas id="next-preview" class="next-box"></canvas>
+    </div>
+    <div>
+      <div class="label">分数</div>
+      <div class="value" id="score-display">0</div>
+    </div>
+    <div>
+      <div class="label">等级</div>
+      <div class="value" id="level-display">1</div>
+    </div>
+    <div>
+      <div class="label">消除行数</div>
+      <div class="value" id="lines-display">0</div>
+    </div>
+    <div class="controls">
+      <span>&larr; &rarr;</span> 移动<br>
+      <span>&uarr;</span> 旋转<br>
+      <span>&darr;</span> 软降<br>
+      <span>空格</span> 硬降<br>
+      <span>P</span> 暂停 &nbsp; <span>R</span> 重来
+    </div>
+  </div>
+</div>
+
+<div class="touch-controls" id="touch-controls">
+  <button onclick="touchAction('up')">&uarr;</button>
+  <div class="touch-row">
+    <button onclick="touchAction('left')">&larr;</button>
+    <button onclick="touchAction('down')">&darr;</button>
+    <button onclick="touchAction('right')">&rarr;</button>
+  </div>
+  <button onclick="touchAction('drop')">&dArr;</button>
+</div>
+
+<script>
+// ──────────────────────────────────────────────────────────
+//  常量
+// ──────────────────────────────────────────────────────────
+const COLS = 10, ROWS = 22, HIDDEN = 2;
+const CELL = 35;
+const BOARD_W = COLS * CELL, BOARD_H = (ROWS - HIDDEN) * CELL;
+
+// 方块形状 (4种旋转状态，每种为 [dy,dx] 偏移)
+const SHAPES = {
+  I: [ [[0,-1],[0,0],[0,1],[0,2]], [[-1,0],[0,0],[1,0],[2,0]], [[0,-1],[0,0],[0,1],[0,2]], [[-1,0],[0,0],[1,0],[2,0]] ],
+  O: [ [[0,0],[0,1],[1,0],[1,1]], [[0,0],[0,1],[1,0],[1,1]], [[0,0],[0,1],[1,0],[1,1]], [[0,0],[0,1],[1,0],[1,1]] ],
+  T: [ [[0,-1],[0,0],[0,1],[1,0]], [[-1,0],[0,0],[1,0],[0,-1]], [[-1,0],[0,-1],[0,0],[0,1]], [[-1,0],[0,0],[1,0],[0,1]] ],
+  S: [ [[0,0],[0,1],[1,-1],[1,0]], [[-1,0],[0,0],[0,1],[1,1]], [[0,0],[0,1],[1,-1],[1,0]], [[-1,0],[0,0],[0,1],[1,1]] ],
+  Z: [ [[0,-1],[0,0],[1,0],[1,1]], [[-1,1],[0,0],[0,1],[1,0]], [[0,-1],[0,0],[1,0],[1,1]], [[-1,1],[0,0],[0,1],[1,0]] ],
+  J: [ [[0,-1],[0,0],[0,1],[1,-1]], [[-1,-1],[-1,0],[0,0],[1,0]], [[0,1],[1,-1],[1,0],[1,1]], [[-1,0],[0,0],[1,0],[1,1]] ],
+  L: [ [[0,-1],[0,0],[0,1],[1,1]], [[-1,0],[0,0],[1,0],[1,-1]], [[1,-1],[0,-1],[0,0],[0,1]], [[-1,1],[-1,0],[0,0],[1,0]] ],
+};
+
+const COLORS = {
+  I: ['#00f0f0', '#66ffff'],
+  O: ['#f0f000', '#ffff66'],
+  T: ['#a000f0', '#d060ff'],
+  S: ['#00f000', '#66ff66'],
+  Z: ['#f00000', '#ff6060'],
+  J: ['#0000f0', '#6060ff'],
+  L: ['#f0a000', '#ffcc66'],
+};
+
+const SRS = {
+  normal: {
+    '0>1': [[0,0],[0,-1],[-1,-1],[2,0],[2,-1]],
+    '1>0': [[0,0],[0,1],[1,1],[-2,0],[-2,1]],
+    '1>2': [[0,0],[0,1],[1,1],[-2,0],[-2,1]],
+    '2>1': [[0,0],[0,-1],[-1,-1],[2,0],[2,-1]],
+    '2>3': [[0,0],[0,1],[-1,1],[2,0],[2,1]],
+    '3>2': [[0,0],[0,-1],[1,-1],[-2,0],[-2,-1]],
+    '3>0': [[0,0],[0,-1],[1,-1],[-2,0],[-2,-1]],
+    '0>3': [[0,0],[0,1],[-1,1],[2,0],[2,1]],
+  },
+  I: {
+    '0>1': [[0,0],[0,-2],[0,1],[1,-2],[-2,1]],
+    '1>0': [[0,0],[0,2],[0,-1],[-1,2],[2,-1]],
+    '1>2': [[0,0],[0,-1],[0,2],[-2,-1],[1,2]],
+    '2>1': [[0,0],[0,1],[0,-2],[2,1],[-1,-2]],
+    '2>3': [[0,0],[0,2],[0,-1],[-1,2],[2,-1]],
+    '3>2': [[0,0],[0,-2],[0,1],[1,-2],[-2,1]],
+    '3>0': [[0,0],[0,1],[0,-2],[2,1],[-1,-2]],
+    '0>3': [[0,0],[0,-1],[0,2],[-2,-1],[1,2]],
+  }
+};
+
+const SCORE_TABLE = { 0:0, 1:100, 2:300, 3:500, 4:800 };
+const BASE_DROP_MS = 800;
+const SPEEDUP = 0.75;
+const LOCK_DELAY_MS = 500;
+const MAX_LOCK_MOVES = 15;
+
+// ──────────────────────────────────────────────────────────
+//  DOM 元素
+// ──────────────────────────────────────────────────────────
+const boardCanvas = document.getElementById('board');
+const boardCtx = boardCanvas.getContext('2d');
+boardCanvas.width = BOARD_W;
+boardCanvas.height = BOARD_H;
+
+const previewCanvas = document.getElementById('next-preview');
+const previewCtx = previewCanvas.getContext('2d');
+previewCanvas.width = 160;
+previewCanvas.height = 110;
+
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlay-title');
+const overlaySub = document.getElementById('overlay-sub');
+const overlayBtn = document.getElementById('overlay-btn');
+
+const scoreDisplay = document.getElementById('score-display');
+const levelDisplay = document.getElementById('level-display');
+const linesDisplay = document.getElementById('lines-display');
+
+// ──────────────────────────────────────────────────────────
+//  游戏状态
+// ──────────────────────────────────────────────────────────
+let board, score, level, lines, gameOver, paused;
+let current, next, bag;
+let fallTimer, lockDelay, lockMoves;
+let animationId;
+
+// ──────────────────────────────────────────────────────────
+//  Bag 系统
+// ──────────────────────────────────────────────────────────
+function refillBag() {
+  bag = 'ITOZSJL'.split('');
+  for (let i = bag.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [bag[i], bag[j]] = [bag[j], bag[i]];
+  }
+}
+
+function nextBag() {
+  if (!bag.length) refillBag();
+  return bag.pop();
+}
+
+// ──────────────────────────────────────────────────────────
+//  Piece 对象
+// ──────────────────────────────────────────────────────────
+function createPiece(type) {
+  return { type, rot: 0, y: HIDDEN - 1, x: Math.floor(COLS / 2) };
+}
+
+function cellsOf(p) {
+  return SHAPES[p.type][p.rot];
+}
+
+function collides(p, dy=0, dx=0, drot=0) {
+  const rot = (p.rot + drot + 4) % 4;
+  const cells = SHAPES[p.type][rot];
+  for (const [cdy, cdx] of cells) {
+    const y = p.y + cdy + dy;
+    const x = p.x + cdx + dx;
+    if (x < 0 || x >= COLS || y >= ROWS) return true;
+    if (y >= 0 && board[y][x] !== 0) return true;
+  }
+  return false;
+}
+
+function movePiece(p, dx, dy) {
+  if (!collides(p, dy, dx)) {
+    p.x += dx; p.y += dy;
+    return true;
+  }
+  return false;
+}
+
+function rotatePiece(p, dir) {
+  const oldRot = p.rot;
+  const newRot = (p.rot + dir + 4) % 4;
+  const key = `${oldRot}>${newRot}`;
+  const kicks = (p.type === 'I' ? SRS.I : SRS.normal)[key] || [[0,0]];
+  for (const [dy, dx] of kicks) {
+    p.rot = newRot;
+    if (!collides(p, dy, dx)) {
+      p.y += dy; p.x += dx;
+      return true;
+    }
+    p.rot = oldRot;
+  }
+  return false;
+}
+
+function ghostY(p) {
+  let gy = p.y;
+  while (!collides(p, gy - p.y + 1, 0)) gy++;
+  return gy;
+}
+
+function hardDrop(p) {
+  const gy = ghostY(p);
+  const dist = gy - p.y;
+  p.y = gy;
+  return dist;
+}
+
+function onGround(p) {
+  return collides(p, 1, 0);
+}
+
+// ──────────────────────────────────────────────────────────
+//  游戏逻辑
+// ──────────────────────────────────────────────────────────
+function spawnNext() {
+  if (!next) {
+    const t = nextBag();
+    next = createPiece(t);
+  }
+  current = createPiece(next.type);
+  next = createPiece(nextBag());
+  fallTimer = 0;
+  lockDelay = 0;
+  lockMoves = 0;
+  if (collides(current)) {
+    endGame();
+  }
+}
+
+function lockPiece() {
+  const p = current;
+  for (const [dy, dx] of cellsOf(p)) {
+    const y = p.y + dy, x = p.x + dx;
+    if (y >= 0 && y < ROWS && x >= 0 && x < COLS) {
+      board[y][x] = p.type;
+    }
+  }
+  clearLines();
+  spawnNext();
+}
+
+function clearLines() {
+  let cleared = 0;
+  const newBoard = [];
+  for (let r = 0; r < ROWS; r++) {
+    if (board[r].every(c => c !== 0)) {
+      cleared++;
+    } else {
+      newBoard.push(board[r]);
+    }
+  }
+  while (newBoard.length < ROWS) newBoard.unshift(new Array(COLS).fill(0));
+  board = newBoard;
+  if (cleared > 0) {
+    score += SCORE_TABLE[cleared] * level;
+    lines += cleared;
+    level = Math.floor(lines / 10) + 1;
+    updateSidebar();
+  }
+}
+
+function onMoveSuccess() {
+  if (lockDelay > 0) lockMoves++;
+}
+
+// ──────────────────────────────────────────────────────────
+//  输入处理
+// ──────────────────────────────────────────────────────────
+function handleKey(e) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+  }
+  if (e.key === 'r' || e.key === 'R') {
+    resetGame(); return;
+  }
+  if (e.key === 'p' || e.key === 'P') {
+    togglePause(); return;
+  }
+  if (gameOver || paused) return;
+  e.preventDefault();
+
+  switch (e.key) {
+    case 'ArrowLeft':
+      if (movePiece(current, -1, 0)) onMoveSuccess(); break;
+    case 'ArrowRight':
+      if (movePiece(current, 1, 0)) onMoveSuccess(); break;
+    case 'ArrowDown':
+      if (movePiece(current, 0, 1)) { score += 1; fallTimer = 0; updateSidebar(); }
+      else if (onGround(current)) lockDelay = Math.max(lockDelay, 1);
+      break;
+    case 'ArrowUp':
+      if (rotatePiece(current, 1)) onMoveSuccess(); break;
+    case 'z': case 'Z':
+      if (rotatePiece(current, -1)) onMoveSuccess(); break;
+    case ' ':
+      e.preventDefault();
+      score += hardDrop(current) * 2;
+      updateSidebar();
+      lockPiece();
+      break;
+  }
+}
+
+function togglePause() {
+  if (gameOver) return;
+  paused = !paused;
+  if (paused) {
+    showOverlay('已暂停', '按 P 键继续', '继续');
+  } else {
+    hideOverlay();
+  }
+}
+
+function endGame() {
+  gameOver = true;
+  showOverlay('GAME OVER', `最终分数: ${score}  等级: ${level}`, '再来一局');
+}
+
+function showOverlay(title, sub, btnText) {
+  overlayTitle.textContent = title;
+  overlaySub.textContent = sub;
+  overlayBtn.textContent = btnText;
+  overlay.classList.add('active');
+}
+
+function hideOverlay() {
+  overlay.classList.remove('active');
+}
+
+function handleOverlayBtn() {
+  if (gameOver) {
+    resetGame();
+  } else if (paused) {
+    paused = false;
+    hideOverlay();
+  }
+}
+
+function resetGame() {
+  board = Array.from({length: ROWS}, () => new Array(COLS).fill(0));
+  score = 0; level = 1; lines = 0;
+  gameOver = false; paused = false;
+  bag = []; next = null;
+  lockDelay = 0; lockMoves = 0; fallTimer = 0;
+  refillBag();
+  spawnNext();
+  updateSidebar();
+  hideOverlay();
+}
+
+function updateSidebar() {
+  scoreDisplay.textContent = score;
+  levelDisplay.textContent = level;
+  linesDisplay.textContent = lines;
+}
+
+// ──────────────────────────────────────────────────────────
+//  触控支持
+// ──────────────────────────────────────────────────────────
+function touchAction(action) {
+  if (gameOver || paused) return;
+  switch (action) {
+    case 'left':  if (movePiece(current, -1, 0)) onMoveSuccess(); break;
+    case 'right': if (movePiece(current, 1, 0)) onMoveSuccess(); break;
+    case 'down':
+      if (movePiece(current, 0, 1)) { score += 1; fallTimer = 0; updateSidebar(); }
+      else if (onGround(current)) lockDelay = Math.max(lockDelay, 1);
+      break;
+    case 'up':    if (rotatePiece(current, 1)) onMoveSuccess(); break;
+    case 'drop':
+      score += hardDrop(current) * 2;
+      updateSidebar();
+      lockPiece();
+      break;
+  }
+}
+
+// ──────────────────────────────────────────────────────────
+//  绘制
+// ──────────────────────────────────────────────────────────
+function drawCell(ctx, x, y, type, alpha=1) {
+  const [base, hl] = COLORS[type] || ['#cccccc', '#ffffff'];
+  const s = CELL;
+  // 主体
+  ctx.fillStyle = base;
+  ctx.globalAlpha = alpha;
+  ctx.fillRect(x + 2, y + 2, s - 4, s - 4);
+  // 高光边框
+  ctx.strokeStyle = hl;
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 2, y + 2, s - 4, s - 4);
+  // 内部光泽
+  ctx.strokeStyle = hl;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 5, y + 5, s - 10, s - 10);
+  ctx.globalAlpha = 1;
+}
+
+function drawBoard() {
+  const ctx = boardCtx;
+  // 背景
+  ctx.fillStyle = '#19192e';
+  ctx.fillRect(0, 0, BOARD_W, BOARD_H);
+
+  // 网格线
+  ctx.strokeStyle = '#23233a';
+  ctx.lineWidth = 1;
+  for (let r = 0; r <= ROWS - HIDDEN; r++) {
+    ctx.beginPath();
+    ctx.moveTo(0, r * CELL + 0.5);
+    ctx.lineTo(BOARD_W, r * CELL + 0.5);
+    ctx.stroke();
+  }
+  for (let c = 0; c <= COLS; c++) {
+    ctx.beginPath();
+    ctx.moveTo(c * CELL + 0.5, 0);
+    ctx.lineTo(c * CELL + 0.5, BOARD_H);
+    ctx.stroke();
+  }
+
+  // 已锁定方块
+  for (let r = HIDDEN; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (board[r][c]) {
+        drawCell(ctx, c * CELL, (r - HIDDEN) * CELL, board[r][c]);
+      }
+    }
+  }
+
+  if (gameOver || !current) return;
+
+  // Ghost
+  const gy = ghostY(current);
+  for (const [dy, dx] of cellsOf(current)) {
+    const y = gy + dy - HIDDEN;
+    const x = current.x + dx;
+    if (y >= 0) {
+      const [base] = COLORS[current.type];
+      ctx.strokeStyle = base;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(x * CELL + 3, y * CELL + 3, CELL - 6, CELL - 6);
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // 当前方块
+  for (const [dy, dx] of cellsOf(current)) {
+    const y = current.y + dy - HIDDEN;
+    const x = current.x + dx;
+    if (y >= 0) {
+      drawCell(ctx, x * CELL, y * CELL, current.type);
+    }
+  }
+}
+
+function drawPreview() {
+  const ctx = previewCtx;
+  const cw = previewCanvas.width, ch = previewCanvas.height;
+  ctx.fillStyle = '#19192e';
+  ctx.fillRect(0, 0, cw, ch);
+
+  if (!next) return;
+  const cells = SHAPES[next.type][0];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const [dy, dx] of cells) {
+    minX = Math.min(minX, dx); maxX = Math.max(maxX, dx);
+    minY = Math.min(minY, dy); maxY = Math.max(maxY, dy);
+  }
+  const pw = (maxX - minX + 1) * (CELL - 8);
+  const ph = (maxY - minY + 1) * (CELL - 8);
+  const ox = cw / 2 - pw / 2;
+  const oy = ch / 2 - ph / 2;
+
+  for (const [dy, dx] of cells) {
+    const cx = ox + (dx - minX) * (CELL - 8);
+    const cy = oy + (dy - minY) * (CELL - 8);
+    const [base, hl] = COLORS[next.type];
+    ctx.fillStyle = base;
+    ctx.fillRect(cx + 1, cy + 1, CELL - 10, CELL - 10);
+    ctx.strokeStyle = hl;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx + 1, cy + 1, CELL - 10, CELL - 10);
+  }
+}
+
+// ──────────────────────────────────────────────────────────
+//  游戏循环
+// ──────────────────────────────────────────────────────────
+let lastTime = 0;
+
+function gameLoop(timestamp) {
+  const dt = lastTime ? timestamp - lastTime : 0;
+  lastTime = timestamp;
+
+  if (!gameOver && !paused) {
+    const interval = BASE_DROP_MS * Math.pow(SPEEDUP, level - 1);
+    fallTimer += dt;
+
+    if (fallTimer >= interval) {
+      fallTimer -= interval;
+      if (!movePiece(current, 0, 1)) {
+        if (lockDelay === 0) lockDelay = 1;
+      } else {
+        lockDelay = 0;
+      }
+    }
+
+    if (lockDelay > 0) {
+      lockDelay += dt;
+      if (lockDelay >= LOCK_DELAY_MS || lockMoves >= MAX_LOCK_MOVES) {
+        if (onGround(current)) {
+          lockPiece();
+        } else {
+          lockDelay = 0;
+        }
+      }
+    }
+  }
+
+  drawBoard();
+  drawPreview();
+  updateSidebar();
+  animationId = requestAnimationFrame(gameLoop);
+}
+
+// ──────────────────────────────────────────────────────────
+//  入口
+// ──────────────────────────────────────────────────────────
+document.addEventListener('keydown', handleKey);
+resetGame();
+updateSidebar();
+drawBoard();
+drawPreview();
+animationId = requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
